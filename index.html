@@ -296,8 +296,8 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <!-- MUTED attribute add kiya for autoplay -->
-  <video id="video" controls playsinline autoplay muted></video>
+  <!-- UPDATED: playsinline, autoplay, muted properly formatted -->
+  <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
     <button class="ctrl-btn" id="fsBtn">⛶</button>
@@ -448,8 +448,8 @@ function playVideo(file) {
   playerWrap.classList.add('show');
   if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
 
-  const isHls = file.stream && file.stream.includes('hls-stream');
-  const videoSrc = file.stream || file.url;
+  // KEY CHANGE: Use direct file.url instead of file.stream
+  const videoSrc = file.url; // Direct download link
 
   loadingScreen.classList.add('show'); 
   loadingScreen.classList.remove('hide');
@@ -459,36 +459,20 @@ function playVideo(file) {
   video.muted = true;
   $('muteBtn').textContent = '🔇';
 
-  if (isHls && Hls.isSupported()) {
-    hlsInstance = new Hls({ maxBufferLength: 30 });
-    hlsInstance.loadSource(videoSrc); 
-    hlsInstance.attachMedia(video);
-    
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      loadingScreen.classList.add('hide');
-      // Play with catch to handle autoplay block
-      video.play().catch((err) => {
-        console.warn("Play blocked by Telegram:", err);
-        // If blocked, show a play button overlay or just let user click native play
-      });
+  // Since we're using direct URL, no need for HLS. Just set src.
+  video.src = videoSrc;
+  
+  video.addEventListener('loadedmetadata', () => {
+    loadingScreen.classList.add('hide');
+    video.play().catch((err) => {
+      console.warn("Play blocked, waiting for user action:", err);
     });
+  }, { once: true });
 
-    hlsInstance.on(Hls.Events.ERROR, (e, data) => {
-      if (data.fatal) {
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hlsInstance.startLoad();
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsInstance.recoverMediaError();
-        else showInputError('Stream error. Link expire ho sakta hai.');
-      }
-    });
-  } else {
-    video.src = videoSrc;
-    video.addEventListener('loadedmetadata', () => {
-      loadingScreen.classList.add('hide');
-      video.play().catch((err) => {
-        console.warn("Play blocked by Telegram:", err);
-      });
-    }, { once: true });
-  }
+  video.addEventListener('error', (e) => {
+    loadingScreen.classList.add('hide');
+    showInputError('Video format not supported or link expired.');
+  }, { once: true });
 }
 
 backBtn.onclick = () => {
