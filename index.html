@@ -49,7 +49,6 @@
   }
   @keyframes bgShift { 0% { background-position: 0 0, 0 0, 0 0, 0 0; } 100% { background-position: 0 0, 0 0, 40px 40px, 40px 40px; } }
   
-  /* NEW: Banner Ad Placeholders */
   .banner-space {
     width: 100%; max-width: 500px; height: 60px;
     background: rgba(0, 240, 255, 0.05);
@@ -101,7 +100,6 @@
   }
   .input-error.show { display: block; }
 
-  /* ─── TELEGRAM BOT LINK DESIGN ─── */
   .tg-bot-section {
     margin-top: 5px;
     display: flex;
@@ -254,7 +252,6 @@
 
 <div class="input-screen" id="inputScreen">
   
-  <!-- TOP BANNER AD SPACE -->
   <div class="banner-space">Top Banner Ad Space (320x50)</div>
 
   <div class="logo">⚡ NEON PLAYER</div>
@@ -276,7 +273,6 @@
     </div>
   </div>
 
-  <!-- BOTTOM BANNER AD SPACE -->
   <div class="banner-space" style="margin-top: 20px;">Bottom Banner Ad Space (320x50)</div>
 
 </div>
@@ -300,12 +296,13 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <video id="video" controls playsinline autoplay></video>
+  <!-- MUTED attribute add kiya for autoplay -->
+  <video id="video" controls playsinline autoplay muted></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
     <button class="ctrl-btn" id="fsBtn">⛶</button>
     <button class="ctrl-btn" id="pipBtn">◱</button>
-    <button class="ctrl-btn" id="muteBtn">🔊</button>
+    <button class="ctrl-btn" id="muteBtn">🔇</button>
   </div>
   <button class="files-toggle" id="filesToggle">📁 FILES</button>
   <div class="file-list-overlay" id="fileListOverlay"></div>
@@ -352,7 +349,7 @@ async function showAd() {
   return shown;
 }
 
-// ── NEW: In-App Interstitial Ad (COMMENTED OUT FOR FUTURE USE) ──
+// ── In-App Interstitial Ad (Commented out) ──
 function startInterstitialAds() {
   /*
   try {
@@ -361,17 +358,11 @@ function startInterstitialAds() {
       showFn({
         type: 'inApp',
         inAppSettings: {
-          frequency: 2,  
-          capping: 0.1,  
-          interval: 30,  
-          timeout: 5,    
-          everyPage: false
+          frequency: 2, capping: 0.1, interval: 30, timeout: 5, everyPage: false
         }
       });
     }
-  } catch (e) {
-    console.warn("In-App Ads failed to start", e);
-  }
+  } catch (e) { console.warn("In-App Ads failed to start", e); }
   */
 }
 
@@ -464,6 +455,10 @@ function playVideo(file) {
   loadingScreen.classList.remove('hide');
   loadingStatus.innerHTML = 'Loading Stream<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>';
 
+  // Ensure video is muted initially
+  video.muted = true;
+  $('muteBtn').textContent = '🔇';
+
   if (isHls && Hls.isSupported()) {
     hlsInstance = new Hls({ maxBufferLength: 30 });
     hlsInstance.loadSource(videoSrc); 
@@ -471,7 +466,11 @@ function playVideo(file) {
     
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
       loadingScreen.classList.add('hide');
-      video.play().catch(() => {});
+      // Play with catch to handle autoplay block
+      video.play().catch((err) => {
+        console.warn("Play blocked by Telegram:", err);
+        // If blocked, show a play button overlay or just let user click native play
+      });
     });
 
     hlsInstance.on(Hls.Events.ERROR, (e, data) => {
@@ -485,7 +484,9 @@ function playVideo(file) {
     video.src = videoSrc;
     video.addEventListener('loadedmetadata', () => {
       loadingScreen.classList.add('hide');
-      video.play().catch(() => {});
+      video.play().catch((err) => {
+        console.warn("Play blocked by Telegram:", err);
+      });
     }, { once: true });
   }
 }
