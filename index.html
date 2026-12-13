@@ -296,7 +296,6 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <!-- UPDATED: playsinline, autoplay, muted properly formatted -->
   <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
@@ -448,8 +447,9 @@ function playVideo(file) {
   playerWrap.classList.add('show');
   if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
 
-  // KEY CHANGE: Use direct file.url instead of file.stream
-  const videoSrc = file.url; // Direct download link
+  // Check if HLS is available
+  const isHls = file.stream && file.stream.includes('hls-stream');
+  const videoSrc = file.stream || file.url;
 
   loadingScreen.classList.add('show'); 
   loadingScreen.classList.remove('hide');
@@ -459,20 +459,43 @@ function playVideo(file) {
   video.muted = true;
   $('muteBtn').textContent = '🔇';
 
-  // Since we're using direct URL, no need for HLS. Just set src.
-  video.src = videoSrc;
-  
-  video.addEventListener('loadedmetadata', () => {
-    loadingScreen.classList.add('hide');
-    video.play().catch((err) => {
-      console.warn("Play blocked, waiting for user action:", err);
+  if (isHls && Hls.isSupported()) {
+    hlsInstance = new Hls({ 
+      maxBufferLength: 30,
+      useNativeHLS: false  // Force hls.js
     });
-  }, { once: true });
+    hlsInstance.loadSource(videoSrc); 
+    hlsInstance.attachMedia(video);
+    
+    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+      loadingScreen.classList.add('hide');
+      video.play().catch((err) => {
+        console.warn("Play blocked by Telegram:", err);
+      });
+    });
 
-  video.addEventListener('error', (e) => {
-    loadingScreen.classList.add('hide');
-    showInputError('Video format not supported or link expired.');
-  }, { once: true });
+    hlsInstance.on(Hls.Events.ERROR, (e, data) => {
+      if (data.fatal) {
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hlsInstance.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsInstance.recoverMediaError();
+        else {
+          // Fallback to direct URL if HLS fails fatally
+          console.warn('HLS fatal error, falling back to direct URL');
+          video.src = file.url;
+          video.play().catch(() => {});
+        }
+      }
+    });
+  } else {
+    // Direct URL (Fallback)
+    video.src = videoSrc;
+    video.addEventListener('loadedmetadata', () => {
+      loadingScreen.classList.add('hide');
+      video.play().catch((err) => {
+        console.warn("Play blocked by Telegram:", err);
+      });
+    }, { once: true });
+  }
 }
 
 backBtn.onclick = () => {
