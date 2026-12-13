@@ -296,7 +296,7 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
+  <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted" crossorigin="anonymous"></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
     <button class="ctrl-btn" id="fsBtn">⛶</button>
@@ -447,7 +447,6 @@ function playVideo(file) {
   playerWrap.classList.add('show');
   if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
 
-  // Check if HLS is available
   const isHls = file.stream && file.stream.includes('hls-stream');
   const videoSrc = file.stream || file.url;
 
@@ -462,8 +461,14 @@ function playVideo(file) {
   if (isHls && Hls.isSupported()) {
     hlsInstance = new Hls({ 
       maxBufferLength: 30,
-      useNativeHLS: false  // Force hls.js
+      maxMaxBufferLength: 60,
+      enableWorker: true,
+      debug: true, // Enable debug to see errors in console
+      xhrSetup: function(xhr, url) {
+          xhr.withCredentials = false; // Prevent CORS issues
+      }
     });
+    
     hlsInstance.loadSource(videoSrc); 
     hlsInstance.attachMedia(video);
     
@@ -471,18 +476,26 @@ function playVideo(file) {
       loadingScreen.classList.add('hide');
       video.play().catch((err) => {
         console.warn("Play blocked by Telegram:", err);
+        showInputError("Tap the play button to start.");
       });
     });
 
     hlsInstance.on(Hls.Events.ERROR, (e, data) => {
+      console.error("HLS Error:", data);
       if (data.fatal) {
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hlsInstance.startLoad();
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsInstance.recoverMediaError();
-        else {
-          // Fallback to direct URL if HLS fails fatally
-          console.warn('HLS fatal error, falling back to direct URL');
-          video.src = file.url;
-          video.play().catch(() => {});
+        switch (data.type) {
+          case Hls.ErrorTypes.NETWORK_ERROR:
+            showInputError("Network error. Stream blocked or expired.");
+            hlsInstance.startLoad();
+            break;
+          case Hls.ErrorTypes.MEDIA_ERROR:
+            showInputError("Media error. Recovering...");
+            hlsInstance.recoverMediaError();
+            break;
+          default:
+            showInputError("Fatal error loading video.");
+            hlsInstance.destroy();
+            break;
         }
       }
     });
@@ -493,8 +506,14 @@ function playVideo(file) {
       loadingScreen.classList.add('hide');
       video.play().catch((err) => {
         console.warn("Play blocked by Telegram:", err);
+        showInputError("Tap the play button to start.");
       });
     }, { once: true });
+    
+    video.addEventListener('error', (e) => {
+        loadingScreen.classList.add('hide');
+        showInputError("Cannot play video. Link expired or format unsupported.");
+    });
   }
 }
 
