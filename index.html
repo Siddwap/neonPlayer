@@ -49,7 +49,6 @@
   }
   @keyframes bgShift { 0% { background-position: 0 0, 0 0, 0 0, 0 0; } 100% { background-position: 0 0, 0 0, 40px 40px, 40px 40px; } }
   
-  /* NEW: Banner Ad Placeholders */
   .banner-space {
     width: 100%; max-width: 500px; height: 60px;
     background: rgba(0, 240, 255, 0.05);
@@ -101,7 +100,6 @@
   }
   .input-error.show { display: block; }
 
-  /* ─── TELEGRAM BOT LINK DESIGN ─── */
   .tg-bot-section {
     margin-top: 5px;
     display: flex;
@@ -314,8 +312,9 @@ const CONFIG = {
   adNetwork: 'monetag',
   adsgramBlockId: 'YOUR_ADSGRAM_BLOCK_ID',
   monetagShowFn: 'show_12225488',
-  // Nayi API URL
-  apiUrl: 'https://app.teradiskadda.in/fvp/api/search/video',
+  workerUrl: 'https://teradltest.testingsd9.workers.dev',
+  // Method 2 (Fallback) API
+  fallbackApiUrl: 'https://app.teradiskadda.in/fvp/api/search/video',
 };
 
 // ── Telegram Check ──
@@ -351,7 +350,7 @@ async function showAd() {
   return shown;
 }
 
-// ── NEW: In-App Interstitial Ad (COMMENTED OUT FOR FUTURE USE) ──
+// ── In-App Interstitial Ad (Commented out) ──
 function startInterstitialAds() {
   /*
   try {
@@ -360,17 +359,11 @@ function startInterstitialAds() {
       showFn({
         type: 'inApp',
         inAppSettings: {
-          frequency: 2,  
-          capping: 0.1,  
-          interval: 30,  
-          timeout: 5,    
-          everyPage: false
+          frequency: 2, capping: 0.1, interval: 30, timeout: 5, everyPage: false
         }
       });
     }
-  } catch (e) {
-    console.warn("In-App Ads failed to start", e);
-  }
+  } catch (e) { console.warn("In-App Ads failed to start", e); }
   */
 }
 
@@ -391,7 +384,7 @@ function showInputError(msg) {
   setTimeout(() => inputError.classList.remove('show'), 4000);
 }
 
-// ── MAIN LOAD LOGIC (Nayi API ke saath) ──
+// ── MAIN LOAD LOGIC (Dono methods ke saath) ──
 loadBtn.onclick = async () => {
   let val = teraboxInput.value.trim();
   
@@ -408,40 +401,91 @@ loadBtn.onclick = async () => {
   loadBtn.classList.add('loading');
   loadBtn.querySelector('.btn-text').textContent = 'LOADING...';
   
-  // API POST Request
-  const apiPromise = fetch(CONFIG.apiUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: val })
-  })
-  .then(res => res.json())
-  .then(data => {
-    if (!data.status || !data.response || data.response.length === 0) {
-      throw new Error('Video file nahi mili.');
-    }
-    return data.response[0]; // Response array ka pehla item return karega
-  });
+  let data = null;
+  let methodUsed = '';
 
+  // --- METHOD 1: Worker API ---
+  try {
+    console.log("Trying Method 1: Worker API");
+    const res = await fetch(`${CONFIG.workerUrl}/api/v1/terabox?url=${encodeURIComponent(val)}`);
+    const json = await res.json();
+    
+    if (json.status === 'success' && json.files && json.files.length > 0) {
+      data = json;
+      methodUsed = 'worker';
+      console.log("Method 1 success!");
+    } else {
+      throw new Error(json.error?.message || 'Worker API failed');
+    }
+  } catch (e) {
+    console.warn("Method 1 failed:", e.message);
+  }
+
+  // --- METHOD 2: Fallback TeraDiskAdda API ---
+  if (!data) {
+    try {
+      console.log("Trying Method 2: TeraDiskAdda API");
+      const res = await fetch(CONFIG.fallbackApiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: val })
+      });
+      const json = await res.json();
+      
+      if (json.status && json.response && json.response.length > 0) {
+        const fileData = json.response[0];
+        const streamUrl = fileData.fast_stream_url || fileData.download_url;
+        
+        if (!streamUrl) throw new Error('No stream URL in fallback');
+        
+        // Method 1 ke format me convert karo
+        data = {
+          status: 'success',
+          title: fileData.file_name || 'Untitled Video',
+          files: [{
+            n: 1,
+            name: fileData.file_name || 'Untitled Video',
+            size: fileData.file_size_bytes || 0,
+            size_fmt: fileData.file_size || 'Unknown',
+            duration: null,
+            url: streamUrl,
+            stream: streamUrl,
+            thumb: fileData.thumbnail || '',
+            source: 'teradiskadda'
+          }]
+        };
+        methodUsed = 'fallback';
+        console.log("Method 2 success!");
+      } else {
+        throw new Error('Fallback API failed');
+      }
+    } catch (e) {
+      console.warn("Method 2 failed:", e.message);
+    }
+  }
+
+  // Ads Show karo (agar enabled hai)
   if (CONFIG.adNetwork !== 'none') {
     await showAd();
   }
 
-  try {
-    const fileData = await apiPromise;
-    
-    // Nayi API ke response se file details nikalein
-    const title = fileData.file_name || 'Untitled Video';
-    const streamUrl = fileData.fast_stream_url || fileData.download_url; // Pehle stream try karega
-    
-    if (!streamUrl) throw new Error('Video link nahi mila.');
+  // Agar dono methods fail ho gaye
+  if (!data) {
+    showInputError('Video load nahi ho payi. Link expire ho sakta hai.');
+    loadBtn.disabled = false;
+    loadBtn.classList.remove('loading');
+    loadBtn.querySelector('.btn-text').textContent = '▶ LOAD VIDEO';
+    return;
+  }
 
-    // Player setup
+  // Player setup
+  try {
+    currentFiles = data.files || [];
+    if (currentFiles.length === 0) throw new Error('Koi file nahi mili');
+
     inputScreen.style.display = 'none';
-    titleOverlay.textContent = title;
-    document.title = `▶ ${title}`;
-    
-    // Fake list banayein taaki render function na fail ho (Single file ke liye)
-    currentFiles = [{ name: title, size_fmt: fileData.file_size, duration: null, stream: streamUrl, url: streamUrl }];
+    titleOverlay.textContent = data.title || currentFiles[0].name;
+    document.title = data.title ? `▶ ${data.title}` : '⚡ Neon Player';
     
     renderFileList(currentFiles);
     playVideo(currentFiles[0]);
@@ -471,7 +515,7 @@ function playVideo(file) {
   playerWrap.classList.add('show');
   if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
 
-  const isHls = file.stream && file.stream.includes('fast_stream');
+  const isHls = file.stream && (file.stream.includes('hls-stream') || file.stream.includes('fast_stream') || file.stream.includes('.m3u8'));
   const videoSrc = file.stream || file.url;
 
   loadingScreen.classList.add('show'); 
