@@ -25,7 +25,7 @@
 
   /* ─── TELEGRAM RESTRICTION ─── */
   .tg-restriction {
-    position: fixed; inset: 0; display: flex; flex-direction: column;
+    position: fixed; inset: 0; display: none; flex-direction: column;
     align-items: center; justify-content: center; background: #000;
     z-index: 10000; padding: 20px; text-align: center; gap: 20px;
   }
@@ -244,7 +244,7 @@
 </head>
 <body>
 
-<div class="tg-restriction" id="tgRestriction" style="display:none;">
+<div class="tg-restriction" id="tgRestriction">
   <div class="icon">🚫</div>
   <h1>Telegram Only</h1>
   <p>Yeh app sirf <strong>Telegram Mini App</strong> environment mein chalega.</p>
@@ -296,7 +296,8 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted" crossorigin="anonymous"></video>
+  <!-- CROSSORIGIN HATAYA, DEBUGGING ENABLED -->
+  <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
     <button class="ctrl-btn" id="fsBtn">⛶</button>
@@ -315,13 +316,20 @@ const CONFIG = {
   workerUrl: 'https://teradltest.testingsd9.workers.dev',
 };
 
-// ── Telegram Check ──
+// ── Telegram Check (COMMENTED OUT FOR DEBUGGING) ──
 const tg = window.Telegram?.WebApp;
+/* 
 if (!tg || !tg.initData || tg.initData.length === 0) {
   document.getElementById('tgRestriction').style.display = 'flex';
   throw new Error('Restricted: Telegram environment required.');
 }
-tg.ready(); tg.expand();
+*/
+// Agar browser mein test kar rahe hain, toh fake initData de rahe hain taaki app chale
+if (!tg) {
+  console.log("Running in Browser Mode (Telegram not detected)");
+} else {
+  tg.ready(); tg.expand();
+}
 
 // ── AdsGram ──
 let adsgramController = null;
@@ -463,10 +471,8 @@ function playVideo(file) {
       maxBufferLength: 30,
       maxMaxBufferLength: 60,
       enableWorker: true,
-      debug: true, // Enable debug to see errors in console
-      xhrSetup: function(xhr, url) {
-          xhr.withCredentials = false; // Prevent CORS issues
-      }
+      useNativeHLS: false, // Force HLS.js
+      debug: true // Enable debug to see errors
     });
     
     hlsInstance.loadSource(videoSrc); 
@@ -476,7 +482,8 @@ function playVideo(file) {
       loadingScreen.classList.add('hide');
       video.play().catch((err) => {
         console.warn("Play blocked by Telegram:", err);
-        showInputError("Tap the play button to start.");
+        // Try to play again after user interaction
+        document.body.addEventListener('click', () => video.play(), { once: true });
       });
     });
 
@@ -486,15 +493,12 @@ function playVideo(file) {
         switch (data.type) {
           case Hls.ErrorTypes.NETWORK_ERROR:
             showInputError("Network error. Stream blocked or expired.");
-            hlsInstance.startLoad();
             break;
           case Hls.ErrorTypes.MEDIA_ERROR:
-            showInputError("Media error. Recovering...");
-            hlsInstance.recoverMediaError();
+            showInputError("Media error. Codec not supported.");
             break;
           default:
             showInputError("Fatal error loading video.");
-            hlsInstance.destroy();
             break;
         }
       }
@@ -506,7 +510,6 @@ function playVideo(file) {
       loadingScreen.classList.add('hide');
       video.play().catch((err) => {
         console.warn("Play blocked by Telegram:", err);
-        showInputError("Tap the play button to start.");
       });
     }, { once: true });
     
