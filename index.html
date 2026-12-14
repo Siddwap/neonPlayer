@@ -313,9 +313,56 @@ const CONFIG = {
   adsgramBlockId: 'YOUR_ADSGRAM_BLOCK_ID',
   monetagShowFn: 'show_12225488',
   workerUrl: 'https://teradltest.testingsd9.workers.dev',
-  // Method 2 (Fallback) API
   fallbackApiUrl: 'https://app.teradiskadda.in/fvp/api/search/video',
 };
+
+// ── SERVER METHODS ARRAY (Yahan aap aur methods add kar sakte hain) ──
+const SERVERS = [
+  {
+    name: "Server 1 (Worker API)",
+    fetch: async (link) => {
+      const res = await fetch(`${CONFIG.workerUrl}/api/v1/terabox?url=${encodeURIComponent(link)}`);
+      const json = await res.json();
+      if (json.status !== 'success' || !json.files?.length) throw new Error('Worker API failed');
+      return {
+        title: json.title || json.files[0].name,
+        files: json.files
+      };
+    }
+  },
+  {
+    name: "Server 2 (TeraDiskAdda)",
+    fetch: async (link) => {
+      const res = await fetch(CONFIG.fallbackApiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: link })
+      });
+      const json = await res.json();
+      if (!json.status || !json.response?.length) throw new Error('Fallback API failed');
+      
+      const fileData = json.response[0];
+      const streamUrl = fileData.fast_stream_url || fileData.download_url;
+      if (!streamUrl) throw new Error('No stream URL');
+      
+      return {
+        title: fileData.file_name || 'Untitled',
+        files: [{
+          n: 1,
+          name: fileData.file_name || 'Untitled',
+          size: fileData.file_size_bytes || 0,
+          size_fmt: fileData.file_size || 'Unknown',
+          duration: null,
+          url: streamUrl,
+          stream: streamUrl,
+          thumb: fileData.thumbnail || '',
+          source: 'teradiskadda'
+        }]
+      };
+    }
+  }
+  // Aap yahan aur bhi server objects add kar sakte hain...
+];
 
 // ── Telegram Check ──
 const tg = window.Telegram?.WebApp;
@@ -350,23 +397,6 @@ async function showAd() {
   return shown;
 }
 
-// ── In-App Interstitial Ad (Commented out) ──
-function startInterstitialAds() {
-  /*
-  try {
-    const showFn = getMonetagShowFn();
-    if (showFn) {
-      showFn({
-        type: 'inApp',
-        inAppSettings: {
-          frequency: 2, capping: 0.1, interval: 30, timeout: 5, everyPage: false
-        }
-      });
-    }
-  } catch (e) { console.warn("In-App Ads failed to start", e); }
-  */
-}
-
 // ── Elements ──
 const $ = (id) => document.getElementById(id);
 const loadingScreen = $('loadingScreen'), loadingStatus = $('loadingStatus');
@@ -384,7 +414,7 @@ function showInputError(msg) {
   setTimeout(() => inputError.classList.remove('show'), 4000);
 }
 
-// ── MAIN LOAD LOGIC (Dono methods ke saath) ──
+// ── MAIN LOAD LOGIC (Dynamic Servers) ──
 loadBtn.onclick = async () => {
   let val = teraboxInput.value.trim();
   
@@ -400,67 +430,27 @@ loadBtn.onclick = async () => {
   loadBtn.disabled = true;
   loadBtn.classList.add('loading');
   loadBtn.querySelector('.btn-text').textContent = 'LOADING...';
+
+  // --- SHOW LOADING SCREEN FOR SERVER TRIES ---
+  inputScreen.style.display = 'none';
+  loadingScreen.classList.add('show');
+  loadingScreen.classList.remove('hide');
   
   let data = null;
-  let methodUsed = '';
 
-  // --- METHOD 1: Worker API ---
-  try {
-    console.log("Trying Method 1: Worker API");
-    const res = await fetch(`${CONFIG.workerUrl}/api/v1/terabox?url=${encodeURIComponent(val)}`);
-    const json = await res.json();
+  for (let i = 0; i < SERVERS.length; i++) {
+    const server = SERVERS[i];
+    loadingStatus.innerHTML = `⏳ Trying ${server.name}<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>`;
     
-    if (json.status === 'success' && json.files && json.files.length > 0) {
-      data = json;
-      methodUsed = 'worker';
-      console.log("Method 1 success!");
-    } else {
-      throw new Error(json.error?.message || 'Worker API failed');
-    }
-  } catch (e) {
-    console.warn("Method 1 failed:", e.message);
-  }
-
-  // --- METHOD 2: Fallback TeraDiskAdda API ---
-  if (!data) {
     try {
-      console.log("Trying Method 2: TeraDiskAdda API");
-      const res = await fetch(CONFIG.fallbackApiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: val })
-      });
-      const json = await res.json();
-      
-      if (json.status && json.response && json.response.length > 0) {
-        const fileData = json.response[0];
-        const streamUrl = fileData.fast_stream_url || fileData.download_url;
-        
-        if (!streamUrl) throw new Error('No stream URL in fallback');
-        
-        // Method 1 ke format me convert karo
-        data = {
-          status: 'success',
-          title: fileData.file_name || 'Untitled Video',
-          files: [{
-            n: 1,
-            name: fileData.file_name || 'Untitled Video',
-            size: fileData.file_size_bytes || 0,
-            size_fmt: fileData.file_size || 'Unknown',
-            duration: null,
-            url: streamUrl,
-            stream: streamUrl,
-            thumb: fileData.thumbnail || '',
-            source: 'teradiskadda'
-          }]
-        };
-        methodUsed = 'fallback';
-        console.log("Method 2 success!");
-      } else {
-        throw new Error('Fallback API failed');
-      }
+      data = await server.fetch(val);
+      loadingStatus.innerHTML = `✅ ${server.name} Connected!`;
+      await new Promise(r => setTimeout(r, 500)); // Thoda wait taaki user dekh sake
+      break; // Success! Loop break
     } catch (e) {
-      console.warn("Method 2 failed:", e.message);
+      console.warn(`${server.name} failed:`, e);
+      loadingStatus.innerHTML = `❌ ${server.name} Failed. Trying next<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>`;
+      await new Promise(r => setTimeout(r, 800)); // Thoda wait taaki user dekh sake
     }
   }
 
@@ -469,9 +459,11 @@ loadBtn.onclick = async () => {
     await showAd();
   }
 
-  // Agar dono methods fail ho gaye
+  // Agar sab servers fail ho gaye
   if (!data) {
-    showInputError('Video load nahi ho payi. Link expire ho sakta hai.');
+    loadingScreen.classList.remove('show');
+    inputScreen.style.display = 'flex';
+    showInputError('Saare servers fail ho gaye. Link expire ho sakta hai.');
     loadBtn.disabled = false;
     loadBtn.classList.remove('loading');
     loadBtn.querySelector('.btn-text').textContent = '▶ LOAD VIDEO';
@@ -483,7 +475,6 @@ loadBtn.onclick = async () => {
     currentFiles = data.files || [];
     if (currentFiles.length === 0) throw new Error('Koi file nahi mili');
 
-    inputScreen.style.display = 'none';
     titleOverlay.textContent = data.title || currentFiles[0].name;
     document.title = data.title ? `▶ ${data.title}` : '⚡ Neon Player';
     
@@ -491,6 +482,8 @@ loadBtn.onclick = async () => {
     playVideo(currentFiles[0]);
 
   } catch (e) {
+    loadingScreen.classList.remove('show');
+    inputScreen.style.display = 'flex';
     showInputError(e.message || 'Video load nahi ho payi.');
     loadBtn.disabled = false;
     loadBtn.classList.remove('loading');
@@ -536,7 +529,10 @@ function playVideo(file) {
       if (data.fatal) {
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hlsInstance.startLoad();
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsInstance.recoverMediaError();
-        else showInputError('Stream error. Link expire ho sakta hai.');
+        else {
+          loadingScreen.classList.remove('show');
+          showInputError('Stream error. Link expire ho sakta hai.');
+        }
       }
     });
   } else {
@@ -561,8 +557,6 @@ filesToggle.onclick = () => fileListOverlay.classList.toggle('visible');
 
 // ── INIT ──
 (function init() {
-  // startInterstitialAds(); // Commented out for future use
-
   const params = new URLSearchParams(window.location.search);
   let link = params.get('url');
   
