@@ -7,7 +7,7 @@
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
-<!-- HLS.js hata diya hai, ab direct video chalegi -->
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 <script src='//libtl.com/sdk.js' data-zone='12225488' data-sdk='show_12225488' data-cfasync="false"></script>
 
 <style>
@@ -25,7 +25,7 @@
 
   /* ─── TELEGRAM RESTRICTION ─── */
   .tg-restriction {
-    position: fixed; inset: 0; display: none; flex-direction: column;
+    position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; background: #000;
     z-index: 10000; padding: 20px; text-align: center; gap: 20px;
   }
@@ -49,6 +49,7 @@
   }
   @keyframes bgShift { 0% { background-position: 0 0, 0 0, 0 0, 0 0; } 100% { background-position: 0 0, 0 0, 40px 40px, 40px 40px; } }
   
+  /* NEW: Banner Ad Placeholders */
   .banner-space {
     width: 100%; max-width: 500px; height: 60px;
     background: rgba(0, 240, 255, 0.05);
@@ -100,6 +101,7 @@
   }
   .input-error.show { display: block; }
 
+  /* ─── TELEGRAM BOT LINK DESIGN ─── */
   .tg-bot-section {
     margin-top: 5px;
     display: flex;
@@ -244,7 +246,7 @@
 </head>
 <body>
 
-<div class="tg-restriction" id="tgRestriction">
+<div class="tg-restriction" id="tgRestriction" style="display:none;">
   <div class="icon">🚫</div>
   <h1>Telegram Only</h1>
   <p>Yeh app sirf <strong>Telegram Mini App</strong> environment mein chalega.</p>
@@ -296,13 +298,12 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <!-- DIRECT VIDEO TAG -->
-  <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
+  <video id="video" controls playsinline autoplay></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
     <button class="ctrl-btn" id="fsBtn">⛶</button>
     <button class="ctrl-btn" id="pipBtn">◱</button>
-    <button class="ctrl-btn" id="muteBtn">🔇</button>
+    <button class="ctrl-btn" id="muteBtn">🔊</button>
   </div>
   <button class="files-toggle" id="filesToggle">📁 FILES</button>
   <div class="file-list-overlay" id="fileListOverlay"></div>
@@ -313,18 +314,17 @@ const CONFIG = {
   adNetwork: 'monetag',
   adsgramBlockId: 'YOUR_ADSGRAM_BLOCK_ID',
   monetagShowFn: 'show_12225488',
-  workerUrl: 'https://teradltest.testingsd9.workers.dev',
+  // Nayi API URL
+  apiUrl: 'https://app.teradiskadda.in/fvp/api/search/video',
 };
 
 // ── Telegram Check ──
 const tg = window.Telegram?.WebApp;
-/* 
 if (!tg || !tg.initData || tg.initData.length === 0) {
   document.getElementById('tgRestriction').style.display = 'flex';
   throw new Error('Restricted: Telegram environment required.');
 }
-*/
-if (!tg) { console.log("Browser Mode"); } else { tg.ready(); tg.expand(); }
+tg.ready(); tg.expand();
 
 // ── AdsGram ──
 let adsgramController = null;
@@ -351,6 +351,29 @@ async function showAd() {
   return shown;
 }
 
+// ── NEW: In-App Interstitial Ad (COMMENTED OUT FOR FUTURE USE) ──
+function startInterstitialAds() {
+  /*
+  try {
+    const showFn = getMonetagShowFn();
+    if (showFn) {
+      showFn({
+        type: 'inApp',
+        inAppSettings: {
+          frequency: 2,  
+          capping: 0.1,  
+          interval: 30,  
+          timeout: 5,    
+          everyPage: false
+        }
+      });
+    }
+  } catch (e) {
+    console.warn("In-App Ads failed to start", e);
+  }
+  */
+}
+
 // ── Elements ──
 const $ = (id) => document.getElementById(id);
 const loadingScreen = $('loadingScreen'), loadingStatus = $('loadingStatus');
@@ -359,7 +382,7 @@ const playerWrap = $('playerWrap'), video = $('video'), titleOverlay = $('titleO
 const fileListOverlay = $('fileListOverlay'), filesToggle = $('filesToggle');
 const inputScreen = $('inputScreen'), teraboxInput = $('teraboxUrl'), loadBtn = $('loadBtn'), inputError = $('inputError');
 
-let currentFiles = [];
+let hlsInstance = null, currentFiles = [];
 
 function escapeHtml(str) { const d = document.createElement('div'); d.textContent = str; return d.innerHTML; }
 
@@ -368,7 +391,7 @@ function showInputError(msg) {
   setTimeout(() => inputError.classList.remove('show'), 4000);
 }
 
-// ── MAIN LOAD LOGIC ──
+// ── MAIN LOAD LOGIC (Nayi API ke saath) ──
 loadBtn.onclick = async () => {
   let val = teraboxInput.value.trim();
   
@@ -385,31 +408,46 @@ loadBtn.onclick = async () => {
   loadBtn.classList.add('loading');
   loadBtn.querySelector('.btn-text').textContent = 'LOADING...';
   
-  const apiPromise = fetch(`${CONFIG.workerUrl}/api/v1/terabox?url=${encodeURIComponent(val)}`)
-    .then(res => res.json())
-    .then(data => {
-      if (data.status !== 'success') throw new Error(data.error?.message || 'API error');
-      return data;
-    });
+  // API POST Request
+  const apiPromise = fetch(CONFIG.apiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: val })
+  })
+  .then(res => res.json())
+  .then(data => {
+    if (!data.status || !data.response || data.response.length === 0) {
+      throw new Error('Video file nahi mili.');
+    }
+    return data.response[0]; // Response array ka pehla item return karega
+  });
 
   if (CONFIG.adNetwork !== 'none') {
     await showAd();
   }
 
   try {
-    const data = await apiPromise;
-    currentFiles = data.files || [];
-    if (currentFiles.length === 0) throw new Error('Koi file nahi mili');
+    const fileData = await apiPromise;
+    
+    // Nayi API ke response se file details nikalein
+    const title = fileData.file_name || 'Untitled Video';
+    const streamUrl = fileData.fast_stream_url || fileData.download_url; // Pehle stream try karega
+    
+    if (!streamUrl) throw new Error('Video link nahi mila.');
 
+    // Player setup
     inputScreen.style.display = 'none';
-    titleOverlay.textContent = data.title || currentFiles[0].name;
-    document.title = data.title ? `▶ ${data.title}` : '⚡ Neon Player';
+    titleOverlay.textContent = title;
+    document.title = `▶ ${title}`;
+    
+    // Fake list banayein taaki render function na fail ho (Single file ke liye)
+    currentFiles = [{ name: title, size_fmt: fileData.file_size, duration: null, stream: streamUrl, url: streamUrl }];
     
     renderFileList(currentFiles);
     playVideo(currentFiles[0]);
 
   } catch (e) {
-    showInputError(e.message || 'Video load nahi ho payi. Link check karein.');
+    showInputError(e.message || 'Video load nahi ho payi.');
     loadBtn.disabled = false;
     loadBtn.classList.remove('loading');
     loadBtn.querySelector('.btn-text').textContent = '▶ LOAD VIDEO';
@@ -431,34 +469,39 @@ function renderFileList(files) {
 
 function playVideo(file) {
   playerWrap.classList.add('show');
-  
-  // DIRECT URL USE KARENGE (Bina HLS.js ke)
-  const videoSrc = file.stream || file.url; 
+  if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+
+  const isHls = file.stream && file.stream.includes('fast_stream');
+  const videoSrc = file.stream || file.url;
 
   loadingScreen.classList.add('show'); 
   loadingScreen.classList.remove('hide');
-  loadingStatus.innerHTML = 'Loading Video<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>';
+  loadingStatus.innerHTML = 'Loading Stream<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>';
 
-  // Video ko mute karke autoplay allow karein
-  video.muted = true;
-  $('muteBtn').textContent = '🔇';
-
-  // Direct src set karein
-  video.src = videoSrc;
-  
-  video.addEventListener('loadedmetadata', () => {
-    loadingScreen.classList.add('hide');
-    // Play karne ki koshish karein, agar browser block kare toh error handle karein
-    video.play().catch((err) => {
-      console.warn("Autoplay blocked. User interaction required.");
+  if (isHls && Hls.isSupported()) {
+    hlsInstance = new Hls({ maxBufferLength: 30 });
+    hlsInstance.loadSource(videoSrc); 
+    hlsInstance.attachMedia(video);
+    
+    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
       loadingScreen.classList.add('hide');
+      video.play().catch(() => {});
     });
-  }, { once: true });
-  
-  video.addEventListener('error', (e) => {
+
+    hlsInstance.on(Hls.Events.ERROR, (e, data) => {
+      if (data.fatal) {
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hlsInstance.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsInstance.recoverMediaError();
+        else showInputError('Stream error. Link expire ho sakta hai.');
+      }
+    });
+  } else {
+    video.src = videoSrc;
+    video.addEventListener('loadedmetadata', () => {
       loadingScreen.classList.add('hide');
-      showInputError("Video error: Format unsupported or link expired.");
-  });
+      video.play().catch(() => {});
+    }, { once: true });
+  }
 }
 
 backBtn.onclick = () => {
@@ -474,6 +517,8 @@ filesToggle.onclick = () => fileListOverlay.classList.toggle('visible');
 
 // ── INIT ──
 (function init() {
+  // startInterstitialAds(); // Commented out for future use
+
   const params = new URLSearchParams(window.location.search);
   let link = params.get('url');
   
