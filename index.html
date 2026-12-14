@@ -7,7 +7,6 @@
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 <script src='//libtl.com/sdk.js' data-zone='12225488' data-sdk='show_12225488' data-cfasync="false"></script>
 
 <style>
@@ -296,7 +295,7 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <!-- CROSSORIGIN HATAYA -->
+  <!-- SIMPLE DIRECT VIDEO TAG -->
   <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
@@ -316,7 +315,7 @@ const CONFIG = {
   workerUrl: 'https://teradltest.testingsd9.workers.dev',
 };
 
-// ── Telegram Check (COMMENTED OUT FOR DEBUGGING) ──
+// ── Telegram Check ──
 const tg = window.Telegram?.WebApp;
 /* 
 if (!tg || !tg.initData || tg.initData.length === 0) {
@@ -324,12 +323,7 @@ if (!tg || !tg.initData || tg.initData.length === 0) {
   throw new Error('Restricted: Telegram environment required.');
 }
 */
-// Agar browser mein test kar rahe hain, toh fake initData de rahe hain taaki app chale
-if (!tg) {
-  console.log("Running in Browser Mode (Telegram not detected)");
-} else {
-  tg.ready(); tg.expand();
-}
+if (!tg) { console.log("Browser Mode"); } else { tg.ready(); tg.expand(); }
 
 // ── AdsGram ──
 let adsgramController = null;
@@ -356,23 +350,6 @@ async function showAd() {
   return shown;
 }
 
-// ── In-App Interstitial Ad (Commented out) ──
-function startInterstitialAds() {
-  /*
-  try {
-    const showFn = getMonetagShowFn();
-    if (showFn) {
-      showFn({
-        type: 'inApp',
-        inAppSettings: {
-          frequency: 2, capping: 0.1, interval: 30, timeout: 5, everyPage: false
-        }
-      });
-    }
-  } catch (e) { console.warn("In-App Ads failed to start", e); }
-  */
-}
-
 // ── Elements ──
 const $ = (id) => document.getElementById(id);
 const loadingScreen = $('loadingScreen'), loadingStatus = $('loadingStatus');
@@ -381,7 +358,7 @@ const playerWrap = $('playerWrap'), video = $('video'), titleOverlay = $('titleO
 const fileListOverlay = $('fileListOverlay'), filesToggle = $('filesToggle');
 const inputScreen = $('inputScreen'), teraboxInput = $('teraboxUrl'), loadBtn = $('loadBtn'), inputError = $('inputError');
 
-let hlsInstance = null, currentFiles = [];
+let currentFiles = [];
 
 function escapeHtml(str) { const d = document.createElement('div'); d.textContent = str; return d.innerHTML; }
 
@@ -453,71 +430,33 @@ function renderFileList(files) {
 
 function playVideo(file) {
   playerWrap.classList.add('show');
-  if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
-
-  const isHls = file.stream && file.stream.includes('hls-stream');
-  const videoSrc = file.stream || file.url;
+  
+  // DIRECT URL USE KARENGE (HLS nahi)
+  const videoSrc = file.stream || file.url; 
 
   loadingScreen.classList.add('show'); 
   loadingScreen.classList.remove('hide');
-  loadingStatus.innerHTML = 'Loading Stream<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>';
+  loadingStatus.innerHTML = 'Loading Video<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>';
 
-  // Ensure video is muted initially
+  // Ensure video is muted initially for autoplay
   video.muted = true;
   $('muteBtn').textContent = '🔇';
 
-  if (isHls && Hls.isSupported()) {
-    hlsInstance = new Hls({ 
-      maxBufferLength: 30,
-      maxMaxBufferLength: 60,
-      enableWorker: true,
-      useNativeHLS: false, // Force HLS.js
-      debug: true // Enable debug to see errors
+  // Assign direct source to HTML5 video
+  video.src = videoSrc;
+  
+  video.addEventListener('loadedmetadata', () => {
+    loadingScreen.classList.add('hide');
+    video.play().catch((err) => {
+      console.warn("Play blocked by browser:", err);
+      showInputError("Tap the play button to start.");
     });
-    
-    hlsInstance.loadSource(videoSrc); 
-    hlsInstance.attachMedia(video);
-    
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+  }, { once: true });
+  
+  video.addEventListener('error', (e) => {
       loadingScreen.classList.add('hide');
-      video.play().catch((err) => {
-        console.warn("Play blocked by Telegram:", err);
-        // Try to play again after user interaction
-        document.body.addEventListener('click', () => video.play(), { once: true });
-      });
-    });
-
-    hlsInstance.on(Hls.Events.ERROR, (e, data) => {
-      console.error("HLS Error:", data);
-      if (data.fatal) {
-        switch (data.type) {
-          case Hls.ErrorTypes.NETWORK_ERROR:
-            showInputError("Network error. Stream blocked or expired.");
-            break;
-          case Hls.ErrorTypes.MEDIA_ERROR:
-            showInputError("Media error. Codec not supported.");
-            break;
-          default:
-            showInputError("Fatal error loading video.");
-            break;
-        }
-      }
-    });
-  } else {
-    // Direct URL (Fallback)
-    video.src = videoSrc;
-    video.addEventListener('loadedmetadata', () => {
-      loadingScreen.classList.add('hide');
-      video.play().catch((err) => {
-        console.warn("Play blocked by Telegram:", err);
-      });
-    }, { once: true });
-    
-    video.addEventListener('error', (e) => {
-        loadingScreen.classList.add('hide');
-        showInputError("Cannot play video. Link expired or format unsupported.");
-    });
-  }
+      showInputError("Cannot play video. Link expired or format unsupported.");
+  });
 }
 
 backBtn.onclick = () => {
@@ -533,8 +472,6 @@ filesToggle.onclick = () => fileListOverlay.classList.toggle('visible');
 
 // ── INIT ──
 (function init() {
-  // startInterstitialAds(); // Commented out for future use
-
   const params = new URLSearchParams(window.location.search);
   let link = params.get('url');
   
