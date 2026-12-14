@@ -7,6 +7,7 @@
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+<!-- HLS.js hata diya hai, ab direct video chalegi -->
 <script src='//libtl.com/sdk.js' data-zone='12225488' data-sdk='show_12225488' data-cfasync="false"></script>
 
 <style>
@@ -295,7 +296,7 @@
 </div>
 
 <div class="player-wrap" id="playerWrap">
-  <!-- SIMPLE DIRECT VIDEO TAG -->
+  <!-- DIRECT VIDEO TAG -->
   <video id="video" controls playsinline="playsinline" autoplay="autoplay" muted="muted"></video>
   <div class="title-overlay" id="titleOverlay"></div>
   <div class="float-controls">
@@ -431,31 +432,32 @@ function renderFileList(files) {
 function playVideo(file) {
   playerWrap.classList.add('show');
   
-  // DIRECT URL USE KARENGE (HLS nahi)
+  // DIRECT URL USE KARENGE (Bina HLS.js ke)
   const videoSrc = file.stream || file.url; 
 
   loadingScreen.classList.add('show'); 
   loadingScreen.classList.remove('hide');
   loadingStatus.innerHTML = 'Loading Video<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>';
 
-  // Ensure video is muted initially for autoplay
+  // Video ko mute karke autoplay allow karein
   video.muted = true;
   $('muteBtn').textContent = '🔇';
 
-  // Assign direct source to HTML5 video
+  // Direct src set karein
   video.src = videoSrc;
   
   video.addEventListener('loadedmetadata', () => {
     loadingScreen.classList.add('hide');
+    // Play karne ki koshish karein, agar browser block kare toh error handle karein
     video.play().catch((err) => {
-      console.warn("Play blocked by browser:", err);
-      showInputError("Tap the play button to start.");
+      console.warn("Autoplay blocked. User interaction required.");
+      loadingScreen.classList.add('hide');
     });
   }, { once: true });
   
   video.addEventListener('error', (e) => {
       loadingScreen.classList.add('hide');
-      showInputError("Cannot play video. Link expired or format unsupported.");
+      showInputError("Video error: Format unsupported or link expired.");
   });
 }
 
